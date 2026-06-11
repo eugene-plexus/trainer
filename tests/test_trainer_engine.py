@@ -139,6 +139,28 @@ def test_cancel_running_run_is_marked_cancelled(tmp_path: Path) -> None:
     assert result.finishedAt is not None
 
 
+def test_checkpoint_is_self_describing(tmp_path: Path, make_dataset: Callable[..., str]) -> None:
+    # A saved checkpoint must embed its architecture + tokenizer ref so a
+    # consumer (eval, inference) can rebuild and run the model standalone —
+    # this mirrors exactly what the inference loader does.
+    dataset_id = make_dataset()
+    run = _engine(tmp_path).start_run(_req(dataset_id, max_steps=8))
+    assert run.status.value == "completed"
+
+    ckpt_path = tmp_path / "ckpt" / str(run.runId) / "latest.pt"
+    assert ckpt_path.exists()
+    ckpt = torch.load(ckpt_path, weights_only=False)
+    meta = ckpt["meta"]
+    assert "architecture" in meta
+    assert meta["tokenizer"]["tokenizerId"]  # ref travels even without the tokenizer.json
+
+    # Rebuild a fresh model from the embedded architecture and load the saved
+    # weights into it — no shared state with the trainer beyond the schema.
+    arch = ArchitectureConfig.model_validate(meta["architecture"])
+    rebuilt = GPTModel(arch)
+    rebuilt.load_state_dict(ckpt["model"])  # strict load => self-describing + coherent
+
+
 def test_checkpoint_round_trip(tmp_path: Path) -> None:
     arch = ArchitectureConfig.model_validate(_ARCH)
     torch.manual_seed(0)
