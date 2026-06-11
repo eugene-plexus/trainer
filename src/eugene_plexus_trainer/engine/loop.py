@@ -100,6 +100,7 @@ def _execute(
     loader = ArrowShardDataLoader(
         data_root=data_root, datasets=datasets, batch_size=batch_size, seed=hp.seed or 1337
     )
+    self_meta = _self_describing_meta(req, data_root)
 
     sch_cfg = hp.scheduler
     max_lr = (sch_cfg.maxLr if sch_cfg and sch_cfg.maxLr else None) or (
@@ -174,7 +175,16 @@ def _execute(
         if control in ("cancel", "pause"):
             runstate.clear_control(run_dir)
             ckpt_count += _save(
-                run_dir, ckpt_dir, model, optimizer, scheduler, clipper, state, step, best_val
+                run_dir,
+                ckpt_dir,
+                model,
+                optimizer,
+                scheduler,
+                clipper,
+                state,
+                step,
+                best_val,
+                self_meta,
             )
             runstate.update_run(
                 run_dir,
@@ -247,11 +257,21 @@ def _execute(
                 state,
                 state.iteration,
                 best_val,
+                self_meta,
             )
             runstate.update_run(run_dir, checkpointCount=ckpt_count)
 
     ckpt_count += _save(
-        run_dir, ckpt_dir, model, optimizer, scheduler, clipper, state, state.iteration, best_val
+        run_dir,
+        ckpt_dir,
+        model,
+        optimizer,
+        scheduler,
+        clipper,
+        state,
+        state.iteration,
+        best_val,
+        self_meta,
     )
     runstate.update_run(
         run_dir,
@@ -261,6 +281,30 @@ def _execute(
         checkpointCount=ckpt_count,
         currentStep=state.iteration,
     )
+
+
+def _read_tokenizer_json(data_root: Path, tokenizer_id: Any) -> str | None:
+    """Best-effort read of a dataset tokenizer's ``tokenizer.json`` text, so it
+    can travel inside the checkpoint. Returns None if absent/unreadable."""
+    path = data_root / "tokenizers" / str(tokenizer_id) / "tokenizer.json"
+    try:
+        return path.read_text(encoding="utf-8") if path.exists() else None
+    except OSError:
+        return None
+
+
+def _self_describing_meta(req: TrainingRunRequest, data_root: Path) -> dict[str, Any]:
+    """Architecture + tokenizer embedded in every checkpoint so a consumer
+    (eval, inference) can rebuild and run the model standalone — no shared code
+    or config with the trainer beyond the schema."""
+    return {
+        "architecture": req.architecture.model_dump(mode="json"),
+        "tokenizer": {
+            "tokenizerId": str(req.tokenizer.tokenizerId),
+            "vocabFingerprint": req.tokenizer.vocabFingerprint,
+            "tokenizerJson": _read_tokenizer_json(data_root, req.tokenizer.tokenizerId),
+        },
+    }
 
 
 def _save(
@@ -273,9 +317,10 @@ def _save(
     state: TrainingState,
     step: int,
     best_val: float,
+    extra_meta: dict[str, Any],
 ) -> int:
     val = best_val if best_val != float("inf") else None
-    meta = {"step": step, "valLoss": val}
+    meta = {"step": step, "valLoss": val, **extra_meta}
     step_path = ckpt_dir / f"step_{step}.pt"
     size = save_checkpoint(
         step_path,
