@@ -29,6 +29,12 @@ dependencies = [
     "pydantic-settings>=2.6,<3",
     "pyyaml>=6.0,<7",
     "pyjwt>=2.9,<3",
+    # Training-execution engine. torch is imported only in the run subprocess /
+    # hardware discovery (lazily), so the control plane boots without it. CI
+    # installs the CPU-only torch wheel; GPU hosts install a CUDA build.
+    "torch>=2.4",
+    "pyarrow>=18,<22",  # read the data component's memory-mapped Arrow shards
+    "numpy>=1.26,<3",
 ]
 
 [project.optional-dependencies]
@@ -96,7 +102,10 @@ python_version = "3.12"
 disable_error_code = ["call-arg"]
 warn_unused_configs = true
 warn_unused_ignores = true
-warn_return_any = true
+# warn_return_any is off for the engine: torch types nn.Module.__call__ as Any, so
+# every `self.linear(x)` return would trip it. disallow_untyped_defs + the explicit
+# signatures keep the type contract; this only silences torch's broad return types.
+warn_return_any = false
 warn_redundant_casts = true
 disallow_untyped_defs = true
 no_implicit_optional = true
@@ -108,6 +117,11 @@ exclude = [
 [[tool.mypy.overrides]]
 module = "eugene_plexus_trainer._generated.*"
 ignore_errors = true
+
+# pyarrow and pynvml ship no type stubs / py.typed marker.
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "pynvml"]
+ignore_missing_imports = true
 
 # -----------------------------------------------------------------------------
 # Pytest

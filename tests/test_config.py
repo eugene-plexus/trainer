@@ -16,6 +16,7 @@ def test_get_config_schema_lists_trainer_fields(client: TestClient) -> None:
     assert keys == {
         "outputDir",
         "checkpointDir",
+        "dataRoot",
         "defaultGpuIndices",
         "minGpuMemoryGb",
         "wandbProject",

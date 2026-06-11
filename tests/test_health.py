@@ -1,10 +1,8 @@
 """Tests for /healthz.
 
-Unlike memory (whose in-process store is always "up", so health is `ok`),
-the v0.3 trainer skeleton ships no execution engine — `app.state.engine`
-is None — so honest health is `degraded` with an explanatory
-`engine_error`. When the execution engine lands, a successfully-built
-engine flips this to `ok`.
+With the execution engine wired in, a successful build makes `app.state.engine`
+non-None and health reports `ok`. Safe mode and engine build failures still surface
+as `degraded` (covered in test_safe_mode.py).
 """
 
 from __future__ import annotations
@@ -20,11 +18,10 @@ def test_healthz_is_reachable_and_well_formed(client: TestClient) -> None:
     assert "version" in body
 
 
-def test_healthz_reports_degraded_in_skeleton(client: TestClient) -> None:
+def test_healthz_reports_ok_when_engine_built(client: TestClient) -> None:
     response = client.get("/healthz")
     assert response.status_code == 200
     body = response.json()
-    # No execution engine yet -> degraded, with an explanatory detail.
-    assert body["status"] == "degraded"
+    # The engine builds against the tmp_path-seeded config, so health is ok.
+    assert body["status"] == "ok"
     assert body["safeMode"] is False
-    assert "engine" in body["details"]["engine_error"]

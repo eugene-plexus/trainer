@@ -73,6 +73,20 @@ FIELDS: list[ConfigField] = [
         default="trainer-checkpoints",
     ),
     ConfigField(
+        key="dataRoot",
+        label="Data root directory",
+        description=(
+            "Filesystem directory where the data component wrote its prepared "
+            "datasets and pretokenized Arrow shards. On a single-host install this "
+            "is the same path as the data component's `dataRoot`; the trainer "
+            "memory-maps `<dataRoot>/datasets/<id>/arrow/shard-*.arrow` for each "
+            "dataset a run references. Created automatically if absent."
+        ),
+        category="paths",
+        valueType=ConfigValueType.file_path,
+        default="data-root",
+    ),
+    ConfigField(
         key="defaultGpuIndices",
         label="Default GPU indices",
         description=(
