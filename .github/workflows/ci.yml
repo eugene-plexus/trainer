@@ -34,6 +34,12 @@ jobs:
           python-version: '3.12'
           cache: pip
 
+      # Install the CPU-only torch wheel first so `-e .[dev]` resolves torch
+      # without pulling the large default (CUDA) build. GPU hosts install a
+      # CUDA build instead; the trainer code is device-agnostic.
+      - name: Install CPU torch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
       - name: Install package + dev deps
         run: pip install -e ".[dev]"
 
@@ -59,6 +65,9 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+
+      - name: Install CPU torch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install package + dev deps
         run: pip install -e ".[dev]"

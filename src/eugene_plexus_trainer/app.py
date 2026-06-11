@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
 
@@ -12,6 +13,7 @@ from . import __version__
 from .auth_state import load_auth_state
 from .config import ConfigStore
 from .dependencies import require_authorized, require_operator
+from .engine import TrainerEngine
 from .routes import admin as admin_routes
 from .routes import config as config_routes
 from .routes import health as health_routes
@@ -20,13 +22,19 @@ from .settings import Settings, load_settings
 
 log = logging.getLogger(__name__)
 
-# The v0.3 skeleton ships no execution engine. `app.state.engine` stays
-# None and run-control routes return 501; `engine_error` explains why in
-# /healthz details. When the engine lands the lifespan builds it here and
-# routes flip from 501 to real behavior.
-_SKELETON_ENGINE_ERROR = (
-    "execution engine not implemented in the v0.3 skeleton; run-control endpoints return 501"
-)
+
+def _parse_gpu_indices(raw: str | None) -> list[int]:
+    if not raw:
+        return []
+    out: list[int] = []
+    for part in str(raw).split(","):
+        part = part.strip()
+        if part:
+            try:
+                out.append(int(part))
+            except ValueError:
+                log.warning("ignoring non-integer GPU index %r in defaultGpuIndices", part)
+    return out
 
 
 @asynccontextmanager
@@ -56,17 +64,37 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             master_key_b64=settings.master_key,
         )
 
-    # The execution engine is future work. We wire `app.state.engine`
-    # (None for now) and an explanatory `engine_error` so /healthz reports
-    # `degraded` and the run-control routes have a uniform place to check.
-    # When the engine is implemented this is where it gets built — and a
-    # build failure here surfaces as degraded mode instead of crashing the
-    # process, per feedback_degraded_mode_required.md.
+    # Build the execution engine. Skipped in safe mode (engine stays None,
+    # run routes return 503, /healthz degraded, config reachable for repair).
+    # A build failure degrades rather than crashing the process, per
+    # feedback_degraded_mode_required.md. Tests may pre-inject an engine.
     if not hasattr(app.state, "engine"):
-        app.state.engine = None
-        app.state.engine_error = _SKELETON_ENGINE_ERROR
+        if settings.safe_mode:
+            app.state.engine = None
+            app.state.engine_error = (
+                "safe mode active (EUGENE_PLEXUS_TRN_SAFE_MODE=1); training "
+                "operations are refused until it is cleared"
+            )
+        else:
+            try:
+                app.state.engine = TrainerEngine(
+                    output_dir=Path(config_store.get("outputDir")),
+                    checkpoint_dir=Path(config_store.get("checkpointDir")),
+                    data_root=Path(config_store.get("dataRoot")),
+                    default_gpu_indices=_parse_gpu_indices(config_store.get("defaultGpuIndices")),
+                    min_gpu_memory_gb=float(config_store.get("minGpuMemoryGb") or 8.0),
+                )
+                app.state.engine_error = None
+            except Exception as e:  # degrade instead of crashing the process
+                log.exception("failed to build the trainer engine; entering degraded mode")
+                app.state.engine = None
+                app.state.engine_error = f"trainer engine failed to initialize: {e}"
 
     yield
+
+    engine = getattr(app.state, "engine", None)
+    if engine is not None:
+        engine.shutdown()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
