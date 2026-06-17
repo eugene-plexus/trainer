@@ -33,19 +33,19 @@ dependencies = [
     # hardware discovery (lazily), so the control plane boots without it. CI
     # installs the CPU-only torch wheel; GPU hosts install a CUDA build.
     "torch>=2.4",
-    "pyarrow>=18,<22",  # read the data component's memory-mapped Arrow shards
+    "pyarrow>=18,<25",  # read the data component's memory-mapped Arrow shards
     "numpy>=1.26,<3",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest==8.4.2",
-    "pytest-asyncio==0.26.0",
+    "pytest==9.1.0",
+    "pytest-asyncio==1.4.0",
     "httpx>=0.27,<1",          # for FastAPI test client
-    "ruff==0.15.14",
-    "mypy==1.20.2",
+    "ruff==0.15.17",
+    "mypy==2.1.0",
     "types-pyyaml>=6,<7",
-    "datamodel-code-generator==0.57.0",
+    "datamodel-code-generator==0.64.0",
 ]
 
 [project.scripts]
